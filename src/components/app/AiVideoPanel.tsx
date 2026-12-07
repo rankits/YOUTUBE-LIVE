@@ -6,6 +6,8 @@ import { speakVideoScript } from "@/backend/ai-video.functions";
 import { buildScriptDraft, VIDEO_LANGUAGES, VIDEO_STYLES, type VideoLanguage } from "@/lib/video-prompt-builder";
 import { MAX_SCRIPT_CHARS, splitScriptIntoScenes } from "@/lib/text-video-rules";
 import { LOVABLE_VOICES } from "@/lib/constants";
+import { CHARACTER_LOOKS, characterPreviewSvg, findLook } from "@/lib/character-svg";
+import { svgCardDataUrl } from "@/lib/short-svg-card";
 import { freshToken } from "@/lib/fresh-token";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +26,7 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
   const [script, setScript] = useState("");
   const [voice, setVoice] = useState("Kore");
   const [aspect, setAspect] = useState<Aspect>("9:16");
+  const [character, setCharacter] = useState<string>(CHARACTER_LOOKS[0]!.id);
   const [brand, setBrand] = useState("");
   const [title, setTitle] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -66,7 +69,7 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
       const voiceRes = await speakFn({ data: { text: script.trim(), language, voice } });
       setPhase("render");
       const { renderTextVideo } = await import("@/lib/text-video-render");
-      const out = await renderTextVideo({ script, audioUrl: voiceRes.url, aspect, brand: brand.trim(), onProgress: setSub });
+      const out = await renderTextVideo({ script, audioUrl: voiceRes.url, aspect, brand: brand.trim(), character: findLook(character) ? character : null, onProgress: setSub });
       const url = URL.createObjectURL(out);
       urlRef.current = url;
       setBlob(out);
@@ -163,13 +166,30 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
             </Select>
           </div>
           <div className="space-y-1 sm:col-span-2">
+            <Label>Character (SVG, bolta hai aur hilta hai)</Label>
+            <div className="flex items-center gap-3">
+              {findLook(character) ? (
+                <img alt="" className="h-20 w-16 shrink-0 rounded-lg bg-muted object-contain" src={svgCardDataUrl(characterPreviewSvg(findLook(character)!))} />
+              ) : (
+                <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-lg bg-muted text-xs text-muted-foreground">None</div>
+              )}
+              <Select value={character} onValueChange={setCharacter} disabled={busy}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {CHARACTER_LOOKS.map((l) => <SelectItem key={l.id} value={l.id}>{l.label}</SelectItem>)}
+                  <SelectItem value="none">No character (sirf captions)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-1 sm:col-span-2">
             <Label>Channel name (video par, optional)</Label>
             <Input value={brand} maxLength={40} disabled={busy} onChange={(e) => setBrand(e.target.value)} />
           </div>
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Video app ke andar hi banta hai (SVG background + captions). Gemini sirf voice deta hai. Video real time mein record hota hai, to jitni voice utna time lagega. Tab khula rakho.
+          Video app ke andar hi banta hai (SVG background + captions + SVG character, voice ke saath muh hilta hai). Gemini sirf voice deta hai. Video real time mein record hota hai, to jitni voice utna time lagega. Tab khula rakho.
         </p>
         <Button variant="hero" size="lg" className="w-full" disabled={busy || scenes.length === 0} onClick={generate}>
           {busy ? <Loader2 className="animate-spin" /> : <Video />} {phase === "voice" ? "Voice ban rahi hai…" : phase === "render" ? "Video record ho raha hai…" : "Video banao"}
