@@ -61,7 +61,7 @@ export function ShortsStudio({ shows, connected }: { shows: Show[]; connected: b
   const [brand, setBrand] = useState("AI Interview Arena");
   useEffect(() => { const b = localStorage.getItem("shorts-brand"); if (b) setBrand(b); }, []);
   const [exam, setExam] = useState("");
-  const [withImage, setWithImage] = useState(true);
+  const [visual, setVisual] = useState<"svg" | "ai" | "none">("svg");
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [sub, setSub] = useState(0);
@@ -132,10 +132,14 @@ export function ShortsStudio({ shows, connected }: { shows: Show[]; connected: b
     const imgs = new Map<number, Promise<HTMLImageElement | null>>();
     const wantImg = async (j: number) => {
       const q = pick[j];
-      if (!withImage || !q) return null;
+      if (visual === "none" || !q) return null;
       if (!imgs.has(j)) {
-        const { loadShortImage } = await import("@/lib/shorts-render");
-        imgs.set(j, loadShortImage(q.question, q.number, await freshToken()));
+        const { loadShortImage, loadSvgCardImage } = await import("@/lib/shorts-render");
+        if (visual === "svg") {
+          imgs.set(j, loadSvgCardImage(q.number, exam.trim() || brand));
+        } else {
+          imgs.set(j, loadShortImage(q.question, q.number, await freshToken()));
+        }
       }
       return imgs.get(j)!;
     };
@@ -382,7 +386,16 @@ export function ShortsStudio({ shows, connected }: { shows: Show[]; connected: b
               <div className="space-y-1"><Label>Channel name (on video)</Label><Input value={brand} maxLength={40} disabled={busy} onChange={(e) => { setBrand(e.target.value); localStorage.setItem("shorts-brand", e.target.value); }} /></div>
               <div className="space-y-1"><Label>Exam / Topic badge (optional)</Label><Input value={exam} maxLength={30} placeholder="e.g. SSC CGL 2024 — leave empty to hide" disabled={busy} onChange={(e) => setExam(e.target.value)} /></div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={voiceMix} disabled={busy} onChange={(e) => setVoiceMix(e.target.checked)} /> Voice mix (rotate voices)</label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={withImage} disabled={busy} onChange={(e) => setWithImage(e.target.checked)} /> AI photo card above the question</label>
+              <div className="space-y-1"><Label>Picture on video</Label>
+                <Select value={visual} onValueChange={(v) => setVisual(v as typeof visual)} disabled={busy}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="svg">SVG graphic (instant, always works)</SelectItem>
+                    <SelectItem value="ai">AI photo (slow, may fall back)</SelectItem>
+                    <SelectItem value="none">No picture</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             {mode === "schedule" && preview.length > 0 && (

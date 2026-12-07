@@ -10,6 +10,7 @@ import {
 } from "./media-record";
 import { LETTERS, type McqVisual } from "./mcq-rules";
 import { hookFooter, hookText, shortTimeline } from "./shorts-rules";
+import { buildShortSvgCard, svgCardDataUrl } from "./short-svg-card";
 import type { CanvasPalette } from "./stage-themes";
 
 type Palette = CanvasPalette;
@@ -58,6 +59,16 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxL
     size -= 4;
   }
   return { size, lines: lines.slice(0, maxLines) };
+}
+
+/** Instant local SVG picture (no network). Resolves null only if the browser cannot decode the SVG. */
+export function loadSvgCardImage(number: number, label: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => resolve(null);
+    el.src = svgCardDataUrl(buildShortSvgCard({ number, label }));
+  });
 }
 
 /**
