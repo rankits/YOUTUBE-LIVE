@@ -26,7 +26,12 @@ export const Route = createFileRoute("/api/youtube/upload-short")({
 
         const q = new URL(request.url).searchParams;
         const { ensureShortsTitle } = await import("@/lib/shorts-rules");
-        const title = ensureShortsTitle(q.get("title") ?? "Quiz");
+        // kind=long: regular 16:9 video (no #Shorts tag). Default stays a Short.
+        const isLong = q.get("kind") === "long";
+        const synthetic = q.get("synthetic") === "1";
+        const title = isLong
+          ? (q.get("title") ?? "Video").replace(/\s+/g, " ").trim().slice(0, 100) || "Video"
+          : ensureShortsTitle(q.get("title") ?? "Quiz");
         const description = (q.get("description") ?? "").slice(0, 5000);
         const privacy = ["public", "unlisted", "private"].includes(q.get("privacy") ?? "") ? q.get("privacy")! : "public";
         const publishAtRaw = q.get("publishAt");
@@ -101,8 +106,8 @@ export const Route = createFileRoute("/api/youtube/upload-short")({
                 body: JSON.stringify({
                   snippet: { title, description, tags, categoryId: "27" },
                   status: publishAt
-                    ? { privacyStatus: "private", publishAt, selfDeclaredMadeForKids: false, containsSyntheticMedia: false }
-                    : { privacyStatus: privacy, selfDeclaredMadeForKids: false, containsSyntheticMedia: false },
+                    ? { privacyStatus: "private", publishAt, selfDeclaredMadeForKids: false, containsSyntheticMedia: synthetic }
+                    : { privacyStatus: privacy, selfDeclaredMadeForKids: false, containsSyntheticMedia: synthetic },
                 }),
               });
               const loc = init.headers.get("location");
@@ -128,7 +133,8 @@ export const Route = createFileRoute("/api/youtube/upload-short")({
                 return Response.json({ error: `Upload failed [${put.status}]: ${body.error?.message ?? "unknown"}` }, { status: 502 });
               }
               await recordSlotUse(u.user.id, slot, { upload: true });
-              return Response.json({ id: body.id, url: `https://youtube.com/shorts/${body.id}`, slot });
+              const url = isLong ? `https://youtu.be/${body.id}` : `https://youtube.com/shorts/${body.id}`;
+              return Response.json({ id: body.id, url, slot });
             } catch (e) {
               lastErr = e instanceof Error ? e.message : "Upload failed";
               if (slots.length === 1) break;
