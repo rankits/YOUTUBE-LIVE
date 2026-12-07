@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildShortSvgCard, escapeSvgText, svgCardDataUrl, SVG_CARD_H, SVG_CARD_W } from "./short-svg-card";
+import { buildSceneBackgroundSvg, buildShortSvgCard, escapeSvgText, svgCardDataUrl, SVG_CARD_H, SVG_CARD_W } from "./short-svg-card";
 
 describe("short-svg-card", () => {
   it("escapes XML special characters", () => {
@@ -14,6 +14,13 @@ describe("short-svg-card", () => {
     expect(svg).toContain(">Q7<");
     expect(svg).toContain("SSC &lt;CGL&gt; 2024");
     expect(svg).not.toContain("<CGL>");
+  });
+
+  it("builds a full-frame scene background at the requested size", () => {
+    const svg = buildSceneBackgroundSvg({ width: 1920, height: 1080, hue: -30 });
+    expect(svg).toContain('width="1920"');
+    expect(svg).toContain('height="1080"');
+    expect(svg).toContain("hsl(330 60% 26%)");
   });
 
   it("encodes as a data URL image/svg+xml", () => {

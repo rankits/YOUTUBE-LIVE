@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { CheckCircle2, Download, Loader2, Sparkles, Upload, Video, Wand2 } from "lucide-react";
-import { checkAiVideo, startAiVideo } from "@/backend/ai-video.functions";
-import { buildVideoPrompt, VIDEO_STYLES, type VideoStyleId } from "@/lib/video-prompt-builder";
+import { speakVideoScript } from "@/backend/ai-video.functions";
+import { buildScriptDraft, VIDEO_LANGUAGES, VIDEO_STYLES, type VideoLanguage } from "@/lib/video-prompt-builder";
+import { MAX_SCRIPT_CHARS, splitScriptIntoScenes } from "@/lib/text-video-rules";
+import { LOVABLE_VOICES } from "@/lib/constants";
 import { freshToken } from "@/lib/fresh-token";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,73 +15,65 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type Aspect = "9:16" | "16:9";
-type Phase = "idle" | "starting" | "running" | "done" | "error";
-
-const POLL_MS = 8_000;
-const MAX_WAIT_MS = 12 * 60_000;
-/** Approx Google list price for gemini-omni-1.2-flash at 720p (per second of output). */
-const COST_PER_SEC_720 = 0.07;
+type Phase = "idle" | "voice" | "render" | "done" | "error";
 
 export function AiVideoPanel({ connected }: { connected: boolean }) {
   const [topic, setTopic] = useState("");
-  const [style, setStyle] = useState<VideoStyleId>("viral");
-  const [seconds, setSeconds] = useState("10");
-  const [prompt, setPrompt] = useState("");
+  const [style, setStyle] = useState(VIDEO_STYLES[0]!.id);
+  const [language, setLanguage] = useState<VideoLanguage>("hinglish");
+  const [script, setScript] = useState("");
+  const [voice, setVoice] = useState("Kore");
   const [aspect, setAspect] = useState<Aspect>("9:16");
-  const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
+  const [brand, setBrand] = useState("");
   const [title, setTitle] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
+  const [sub, setSub] = useState(0);
   const [err, setErr] = useState<string | null>(null);
+  const [blob, setBlob] = useState<Blob | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [videoPath, setVideoPath] = useState<string | null>(null);
-  const [elapsed, setElapsed] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [ytUrl, setYtUrl] = useState<string | null>(null);
-  const startFn = useServerFn(startAiVideo);
-  const checkFn = useServerFn(checkAiVideo);
-  const cancelRef = useRef(false);
-  const startedAt = useRef(0);
+  const speakFn = useServerFn(speakVideoScript);
+  const urlRef = useRef<string | null>(null);
 
-  const secNum = Math.min(15, Math.max(3, Number(seconds) || 10));
-  const cost = (secNum * COST_PER_SEC_720).toFixed(2);
+  const scenes = splitScriptIntoScenes(script);
+  const busy = phase === "voice" || phase === "render";
 
-  useEffect(() => () => { cancelRef.current = true; }, []);
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
+  useEffect(() => { const b = localStorage.getItem("shorts-brand"); if (b) setBrand(b); }, []);
 
-  useEffect(() => {
-    if (phase !== "running") return;
-    const t = window.setInterval(() => setElapsed(Math.round((Date.now() - startedAt.current) / 1000)), 1000);
-    return () => window.clearInterval(t);
-  }, [phase]);
-
-  function buildPrompt() {
-    if (!topic.trim()) { toast.error("Topic likho pehle."); return; }
-    setPrompt(buildVideoPrompt({ topic, style, seconds: secNum }));
+  function makeDraft() {
+    if (!topic.trim()) { toast.error("Pehle topic likho."); return; }
+    setScript(buildScriptDraft({ topic, style, language }));
+    toast.success("Draft ban gaya. Beech mein apni baatein add karo (har line = ek scene).");
   }
 
   async function generate() {
-    if (phase === "starting" || phase === "running") return;
-    const text = prompt.trim();
-    if (text.length < 10) { toast.error("Prompt bahut chhota hai. Pehle prompt likho ya builder se banao."); return; }
-    setErr(null); setVideoUrl(null); setVideoPath(null); setYtUrl(null); setElapsed(0);
-    cancelRef.current = false;
-    setPhase("starting");
+    if (busy) return;
+    if (!scenes.length || script.trim().length < 10) { toast.error("Script bahut chhota hai."); return; }
     try {
-      const job = await startFn({ data: { prompt: text, aspect, seconds: secNum, resolution } });
-      startedAt.current = Date.now();
-      setPhase("running");
-      while (!cancelRef.current) {
-        if (Date.now() - startedAt.current > MAX_WAIT_MS) throw new Error("Video bahut der se ban raha hai. Thodi der baad 'Check again' dabao, ya chhota duration rakho.");
-        await new Promise((r) => setTimeout(r, POLL_MS));
-        const res = await checkFn({ data: { id: job.id } });
-        if (res.status === "completed") {
-          setVideoUrl(res.url);
-          setVideoPath(res.path);
-          if (!title.trim()) setTitle(text.split("\n")[0]!.slice(0, 90));
-          setPhase("done");
-          toast.success("Video ready. Preview dekho.");
-          return;
-        }
-      }
+      const { assertCanRecordShort } = await import("@/lib/media-record");
+      assertCanRecordShort();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Is device par video record nahi ho sakta.");
+      return;
+    }
+    setErr(null); setBlob(null); setYtUrl(null); setSub(0);
+    if (urlRef.current) { URL.revokeObjectURL(urlRef.current); urlRef.current = null; }
+    setVideoUrl(null);
+    try {
+      setPhase("voice");
+      const voiceRes = await speakFn({ data: { text: script.trim(), language, voice } });
+      setPhase("render");
+      const { renderTextVideo } = await import("@/lib/text-video-render");
+      const out = await renderTextVideo({ script, audioUrl: voiceRes.url, aspect, brand: brand.trim(), onProgress: setSub });
+      const url = URL.createObjectURL(out);
+      urlRef.current = url;
+      setBlob(out);
+      setVideoUrl(url);
+      if (!title.trim()) setTitle(scenes[0]!.slice(0, 90));
+      setPhase("done");
+      toast.success("Video ready. Preview dekho.");
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setErr(msg);
@@ -89,21 +83,19 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
   }
 
   async function uploadToYoutube() {
-    if (!videoUrl) return;
+    if (!blob) return;
     if (!connected) { toast.error("Pehle YouTube channel connect karo."); return; }
     setUploading(true);
     try {
-      const blob = await (await fetch(videoUrl)).blob();
       const token = await freshToken();
       const { uploadShortVideo } = await import("@/lib/youtube-upload-client");
-      const isLong = aspect === "16:9";
       const qs = new URLSearchParams({
-        title: title.trim() || "AI video",
-        description: prompt.trim().slice(0, 4500),
+        title: title.trim() || "Video",
+        description: scenes.join("\n").slice(0, 4500),
         privacy: "public",
         tags: "",
         synthetic: "1",
-        ...(isLong ? { kind: "long" } : {}),
+        ...(aspect === "16:9" ? { kind: "long" } : {}),
       });
       const j = await uploadShortVideo({ token, blob, searchParams: qs, signal: AbortSignal.timeout(300_000) });
       setYtUrl(j.url);
@@ -115,41 +107,51 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
     }
   }
 
-  const busy = phase === "starting" || phase === "running";
+  const ext = blob?.type.includes("mp4") ? "mp4" : "webm";
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid gap-4 xl:grid-cols-2">
       <div className="space-y-4 rounded-2xl border border-border bg-card p-4 shadow-card sm:p-5">
         <div className="flex items-center gap-2">
           <Wand2 className="h-4 w-4 text-primary" />
-          <h2 className="font-semibold">1. Prompt banao</h2>
+          <h2 className="font-semibold">1. Script likho</h2>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1 sm:col-span-2">
-            <Label>Topic / idea</Label>
-            <Input value={topic} maxLength={300} disabled={busy} placeholder="e.g. A student solving math with an AI tutor on a tablet" onChange={(e) => setTopic(e.target.value)} />
+            <Label>Topic</Label>
+            <Input value={topic} maxLength={120} disabled={busy} placeholder="e.g. SSC CGL preparation tips" onChange={(e) => setTopic(e.target.value)} />
           </div>
           <div className="space-y-1">
             <Label>Style</Label>
-            <Select value={style} onValueChange={(v) => setStyle(v as VideoStyleId)} disabled={busy}>
+            <Select value={style} onValueChange={setStyle} disabled={busy}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{VIDEO_STYLES.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>Length (3–15 sec)</Label>
-            <Input type="number" min={3} max={15} value={seconds} disabled={busy} onChange={(e) => setSeconds(e.target.value)} />
+            <Label>Language</Label>
+            <Select value={language} onValueChange={(v) => setLanguage(v as VideoLanguage)} disabled={busy}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{VIDEO_LANGUAGES.map((l) => <SelectItem key={l.id} value={l.id}>{l.label}</SelectItem>)}</SelectContent>
+            </Select>
           </div>
         </div>
-        <Button variant="outline" disabled={busy} onClick={buildPrompt}><Sparkles /> Prompt builder se banao</Button>
+        <Button variant="outline" disabled={busy} onClick={makeDraft}><Sparkles /> Script draft banao</Button>
 
         <div className="space-y-1">
-          <Label>Prompt (edit kar sakte ho)</Label>
-          <Textarea rows={9} value={prompt} maxLength={1500} disabled={busy} placeholder="Yahan prompt likho ya upar builder se banao" onChange={(e) => setPrompt(e.target.value)} />
-          <p className="text-xs text-muted-foreground">{prompt.length}/1500</p>
+          <Label>Script (har line ek scene banegi)</Label>
+          <Textarea rows={10} value={script} maxLength={MAX_SCRIPT_CHARS} disabled={busy} placeholder="Yahan script likho. Pehli line hook, beech mein points, aakhri line follow/subscribe." onChange={(e) => setScript(e.target.value)} />
+          <p className="text-xs text-muted-foreground">{script.length}/{MAX_SCRIPT_CHARS} · {scenes.length} scenes</p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label>Gemini voice</Label>
+            <Select value={voice} onValueChange={setVoice} disabled={busy}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{LOVABLE_VOICES.map((v) => <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
           <div className="space-y-1">
             <Label>Format</Label>
             <Select value={aspect} onValueChange={(v) => setAspect(v as Aspect)} disabled={busy}>
@@ -160,28 +162,22 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1">
-            <Label>Quality</Label>
-            <Select value={resolution} onValueChange={(v) => setResolution(v as "720p" | "1080p")} disabled={busy}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="720p">720p (cheaper)</SelectItem>
-                <SelectItem value="1080p">1080p</SelectItem>
-              </SelectContent>
-            </Select>
+          <div className="space-y-1 sm:col-span-2">
+            <Label>Channel name (video par, optional)</Label>
+            <Input value={brand} maxLength={40} disabled={busy} onChange={(e) => setBrand(e.target.value)} />
           </div>
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Approx cost: ~${cost} for {secNum}s at 720p (Gemini paid billing). Video 1–3 min mein ban jaata hai.
+          Video app ke andar hi banta hai (SVG background + captions). Gemini sirf voice deta hai. Video real time mein record hota hai, to jitni voice utna time lagega. Tab khula rakho.
         </p>
-        <Button variant="hero" size="lg" className="w-full" disabled={busy || prompt.trim().length < 10} onClick={generate}>
-          {busy ? <Loader2 className="animate-spin" /> : <Video />} {busy ? "Video ban raha hai…" : "Video banao"}
+        <Button variant="hero" size="lg" className="w-full" disabled={busy || scenes.length === 0} onClick={generate}>
+          {busy ? <Loader2 className="animate-spin" /> : <Video />} {phase === "voice" ? "Voice ban rahi hai…" : phase === "render" ? "Video record ho raha hai…" : "Video banao"}
         </Button>
         {busy && (
           <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs">
-            <Progress value={phase === "starting" ? 5 : Math.min(95, (elapsed / 150) * 100)} />
-            <p>{phase === "starting" ? "Job bhej raha hoon…" : `Gemini video bana raha hai · ${elapsed}s`} — tab khula rakho.</p>
+            <Progress value={phase === "voice" ? 8 : 10 + sub * 90} />
+            <p>{phase === "voice" ? "[1/2] Gemini voice" : `[2/2] Video record · ${Math.round(sub * 100)}%`}</p>
           </div>
         )}
         {err && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{err}</p>}
@@ -197,9 +193,7 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
             <div className={aspect === "9:16" ? "mx-auto aspect-[9/16] max-h-[520px] overflow-hidden rounded-xl bg-black" : "aspect-video w-full overflow-hidden rounded-xl bg-black"}>
               <video src={videoUrl} controls playsInline className="h-full w-full object-contain" />
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" asChild><a href={videoUrl} download={`ai-video-${videoPath?.split("/").pop() ?? "clip.mp4"}`} target="_blank" rel="noreferrer"><Download /> Download</a></Button>
-            </div>
+            <Button variant="outline" asChild><a href={videoUrl} download={`ai-video.${ext}`}><Download /> Download</a></Button>
             <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
               <div className="space-y-1">
                 <Label>YouTube title</Label>
@@ -217,7 +211,7 @@ export function AiVideoPanel({ connected }: { connected: boolean }) {
         ) : (
           <div className="flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
             <Video className="h-8 w-8" />
-            Video yahan preview mein dikhega. Pehle prompt banao aur "Video banao" dabao.
+            Video yahan preview mein dikhega. Pehle script likho aur "Video banao" dabao.
           </div>
         )}
       </div>

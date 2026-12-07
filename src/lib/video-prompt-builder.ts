@@ -1,33 +1,73 @@
 /**
- * Prompt builder for AI video (Gemini Omni). Free and offline: turns a topic + style
- * into a shot-by-shot prompt with camera, lighting and sound, based on the skill styles.
+ * Script draft builder for AI Video. Offline templates only (no AI model):
+ * gives a style-matched opening hook and closing line around the topic.
+ * The user adds the body lines in between; every line becomes one scene.
  */
 
-export const VIDEO_STYLES = [
-  { id: "viral", label: "Viral hook", camera: "fast push-in, whip pan on the hook", light: "high-contrast neon accents", sound: "bass hit on the first frame, rising tension" },
-  { id: "saas", label: "SaaS / product launch", camera: "smooth dolly across a clean UI, slow orbit on the product", light: "soft studio key light, dark minimal background", sound: "clean synth pad, click sounds synced to UI" },
-  { id: "faceless", label: "Faceless explainer", camera: "steady overhead shots of hands and objects, slow zoom", light: "warm practical light, shallow depth of field", sound: "calm narration-friendly ambience, soft music bed" },
-  { id: "luxury", label: "Luxury / premium", camera: "slow macro dolly, rack focus between details", light: "golden hour side light, soft rim highlights", sound: "minimal piano, silence before each reveal" },
-  { id: "beforeafter", label: "Before / after", camera: "locked-off wide shot, hard cut to the transformed state", light: "cold grey before, warm saturated after", sound: "whoosh and impact on the transition" },
-  { id: "testimonial", label: "Testimonial / story", camera: "medium close-up, slow push-in on the speaker", light: "natural window light, warm skin tones", sound: "clear voice, subtle room tone" },
-  { id: "course", label: "Course promo", camera: "montage of quick cuts, dolly through a classroom or desk", light: "bright, energetic key light", sound: "upbeat track, text pops on each beat" },
-  { id: "avatar", label: "AI presenter", camera: "static medium shot, gentle handheld drift", light: "soft three-point studio light", sound: "clean presenter voice, light background music" },
-] as const;
+export type VideoLanguage = "english" | "hinglish" | "hindi";
 
-export type VideoStyleId = (typeof VIDEO_STYLES)[number]["id"];
+export const VIDEO_LANGUAGES: { id: VideoLanguage; label: string }[] = [
+  { id: "english", label: "English" },
+  { id: "hinglish", label: "Hinglish" },
+  { id: "hindi", label: "Hindi" },
+];
 
-export function buildVideoPrompt(opts: { topic: string; style: VideoStyleId; seconds: number }): string {
-  const style = VIDEO_STYLES.find((s) => s.id === opts.style) ?? VIDEO_STYLES[0];
-  const topic = opts.topic.replace(/\s+/g, " ").trim().slice(0, 300) || "a product or idea";
-  const total = Math.min(15, Math.max(3, Math.round(opts.seconds)));
-  const hookEnd = Math.min(2, total);
-  const midEnd = Math.max(hookEnd, total - 2);
-  return [
-    `${total}-second ${style.label.toLowerCase()} video about: ${topic}.`,
-    `Shot 1 (0-${hookEnd}s): opening hook that grabs attention immediately. Camera: ${style.camera}. Lighting: ${style.light}.`,
-    `Shot 2 (${hookEnd}-${midEnd}s): the core message shown clearly with one key visual.`,
-    `Shot 3 (${midEnd}-${total}s): clean closing frame with a short on-screen takeaway.`,
-    `Sound: ${style.sound}.`,
-    "Photorealistic, sharp focus, no text errors, no logos, no watermark.",
-  ].join("\n");
+type Pair = { hook: string; cta: string };
+
+export const VIDEO_STYLES: { id: string; label: string; lines: Record<VideoLanguage, Pair> }[] = [
+  {
+    id: "viral",
+    label: "Viral hook",
+    lines: {
+      english: { hook: "Stop scrolling. This changes how you see {topic}.", cta: "Follow for more like this." },
+      hinglish: { hook: "Ruko! {topic} ke baare mein ye baat sabko pata honi chahiye.", cta: "Aisi aur videos ke liye follow karo." },
+      hindi: { hook: "रुकिए! {topic} के बारे में यह बात सबको पता होनी चाहिए।", cta: "ऐसे और वीडियो के लिए फॉलो करें।" },
+    },
+  },
+  {
+    id: "explainer",
+    label: "Explainer",
+    lines: {
+      english: { hook: "Let's understand {topic} in simple words.", cta: "Like and subscribe if this helped." },
+      hinglish: { hook: "Chaliye {topic} ko aasaan bhasha mein samajhte hain.", cta: "Pasand aaye to like aur subscribe karein." },
+      hindi: { hook: "आइए {topic} को आसान भाषा में समझते हैं।", cta: "पसंद आए तो लाइक और सब्सक्राइब करें।" },
+    },
+  },
+  {
+    id: "news",
+    label: "News update",
+    lines: {
+      english: { hook: "Here is the latest update on {topic}.", cta: "Follow for daily updates." },
+      hinglish: { hook: "{topic} par ye hai taaza update.", cta: "Roz ki updates ke liye follow karein." },
+      hindi: { hook: "{topic} पर यह है ताज़ा अपडेट।", cta: "रोज़ की अपडेट के लिए फॉलो करें।" },
+    },
+  },
+  {
+    id: "motivation",
+    label: "Motivation",
+    lines: {
+      english: { hook: "If you ever feel stuck, remember this about {topic}.", cta: "Share this with someone who needs it." },
+      hinglish: { hook: "Agar kabhi atak jao, to {topic} ke baare mein ye yaad rakhna.", cta: "Kisi zaroorat-mand ke saath share karo." },
+      hindi: { hook: "अगर कभी अटक जाएं, तो {topic} के बारे में यह याद रखें।", cta: "जिसे ज़रूरत हो उसके साथ शेयर करें।" },
+    },
+  },
+  {
+    id: "product",
+    label: "Product intro",
+    lines: {
+      english: { hook: "Meet {topic}. Built to save you time.", cta: "Link in the description." },
+      hinglish: { hook: "Milo {topic} se. Aapka time bachane ke liye bana hai.", cta: "Link description mein hai." },
+      hindi: { hook: "मिलिए {topic} से। आपका समय बचाने के लिए बना है।", cta: "लिंक डिस्क्रिप्शन में है।" },
+    },
+  },
+];
+
+export type VideoStyleId = string;
+
+/** Opening hook + closing line around the topic. The user writes the lines in between. */
+export function buildScriptDraft(opts: { topic: string; style: VideoStyleId; language: VideoLanguage }): string {
+  const style = VIDEO_STYLES.find((s) => s.id === opts.style) ?? VIDEO_STYLES[0]!;
+  const topic = opts.topic.replace(/\s+/g, " ").trim().slice(0, 120) || "this topic";
+  const pair = style.lines[opts.language] ?? style.lines.english;
+  return `${pair.hook.replace("{topic}", topic)}\n\n${pair.cta}`;
 }

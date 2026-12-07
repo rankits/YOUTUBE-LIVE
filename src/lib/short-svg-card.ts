@@ -34,6 +34,22 @@ export function buildShortSvgCard(opts: { number: number; label: string }): stri
 </svg>`;
 }
 
+/** Full-frame SVG background for text videos (any size). Pure string, no network. */
+export function buildSceneBackgroundSvg(opts: { width: number; height: number; hue: number }): string {
+  const w = Math.max(16, Math.round(opts.width));
+  const h = Math.max(16, Math.round(opts.height));
+  const hue = ((Math.floor(opts.hue) % 360) + 360) % 360;
+  const r = Math.round(Math.min(w, h) * 0.45);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="hsl(${hue} 60% 26%)"/><stop offset="100%" stop-color="hsl(${(hue + 50) % 360} 55% 10%)"/>
+  </linearGradient></defs>
+  <rect width="${w}" height="${h}" fill="url(#g)"/>
+  <circle cx="${Math.round(w * 0.85)}" cy="${Math.round(h * 0.15)}" r="${r}" fill="hsl(${(hue + 25) % 360} 70% 55%)" fill-opacity="0.12"/>
+  <circle cx="${Math.round(w * 0.1)}" cy="${Math.round(h * 0.9)}" r="${Math.round(r * 0.7)}" fill="hsl(${(hue + 300) % 360} 70% 55%)" fill-opacity="0.1"/>
+</svg>`;
+}
+
 export function svgCardDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
